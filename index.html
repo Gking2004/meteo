@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meteo - DaisyUI PRO</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: ["class", '[data-theme="dark"]'],
+      theme: { extend: {} },
+    }
+  </script>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@2.51.5/dist/full.css" rel="stylesheet" />
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto; }
+    .forecast-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  </style>
+</head>
+<body class="min-h-screen bg-base-200 text-base-content flex items-center justify-center">
+  <div class="container mx-auto p-6 w-full max-w-5xl">
+    <header class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl font-bold">Meteo </h1>
+      <div class="form-control">
+        <label class="cursor-pointer label">
+          <span class="label-text">Tema</span>
+          <input id="themeToggle" type="checkbox" class="toggle toggle-primary ml-2" />
+        </label>
+      </div>
+    </header>
+
+    <main class="grid grid-cols-1 gap-16 ">
+
+      <!-- Colonna di ricerca -->
+      <section class="col-span-1 lg:col-span-1">
+        <div class="card bg-base-100 shadow-lg p-4">
+          <div class="mb-3">
+            <label class="label"><span class="label-text">Cerca città</span></label>
+            <input id="cityInput" type="text" placeholder="Inserisci il nome della città" class="input input-bordered w-full" />
+          </div>
+
+          <div class="flex gap-2">
+            <button id="searchBtn" class="btn btn-primary flex-1">
+              <i class="fa-solid fa-magnifying-glass mr-2"></i> Cerca
+            </button>
+          </div>
+
+          <div id="loading" class="mt-4 hidden">
+            <div class="flex items-center gap-3">
+              <div class="loading loading-spinner loading-md"></div>
+              <span>Caricamento...</span>
+            </div>
+          </div>
+
+          <div id="errorBox" class="mt-4"></div>
+        </div>
+      </section>
+
+      <!-- Scheda meteo principale e previsioni -->
+      <section id="weatherSection" class="col-span-1 lg:col-span-2 hidden justify-self-stretch">
+        <div class="card bg-base-100 shadow-lg p-6">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 id="cityName" class="text-xl font-semibold">—</h2>
+              <p id="weatherDesc" class="text-sm opacity-70">—</p>
+            </div>
+            <div class="flex items-center gap-4">
+              <img id="weatherIcon" src="" alt="" class="w-20 h-20" />
+              <div class="text-right">
+                <div id="tempMain" class="text-3xl font-bold">--°C</div>
+                <div id="feelsLike" class="text-sm opacity-70">—</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 text-center ">
+            <div class="stat">
+              <div class="stat-title">Umidità</div>
+              <div id="humidity" class="stat-value">—%</div>
+            </div>
+            <div class="stat">
+              <div class="stat-title">Pressione</div>
+              <div id="pressure" class="stat-value">— hPa</div>
+            </div>
+            <div class="stat">
+              <div class="stat-title">Vento</div>
+              <div id="wind" class="stat-value">— m/s</div>
+            </div>
+            <div class="stat">
+              <div class="stat-title">Coordinate</div>
+              <div id="coords" class="stat-value">—</div>
+            </div>
+          </div>
+
+          <div class="mt-6">
+            <canvas id="forecastChart" height="120"></canvas>
+          </div>
+        </div>
+
+        <!-- Previsioni -->
+        <div class="card bg-base-100 shadow-lg p-4 mt-6">
+          <h3 class="text-lg font-semibold mb-3">Previsioni orarie (3h)</h3>
+          <div id="previsioniContainer" class="forecast-scroll flex gap-3 pb-2"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const API_KEY = "e78ff943b6251f6d4a34c93e6dc35654";
+    const ICON_BASE = "https://openweathermap.org/img/wn/";
+
+    // Elementi
+    const searchBtn = document.getElementById('searchBtn');
+    const currentBtn = document.getElementById('currentBtn');
+    const cityInput = document.getElementById('cityInput');
+    const loadingEl = document.getElementById('loading');
+    const errorBox = document.getElementById('errorBox');
+    const weatherSection = document.getElementById('weatherSection');
+    const cityName = document.getElementById('cityName');
+    const weatherDesc = document.getElementById('weatherDesc');
+    const weatherIcon = document.getElementById('weatherIcon');
+    const tempMain = document.getElementById('tempMain');
+    const feelsLike = document.getElementById('feelsLike');
+    const humidity = document.getElementById('humidity');
+    const pressure = document.getElementById('pressure');
+    const wind = document.getElementById('wind');
+    const coords = document.getElementById('coords');
+    const previsioniContainer = document.getElementById('previsioniContainer');
+    const themeToggle = document.getElementById('themeToggle');
+
+    let forecastChart = null;
+
+   
+    function setTheme(isDark) {
+      document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+      themeToggle.checked = isDark;
+    }
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    setTheme(prefersDark);
+
+    themeToggle.addEventListener('change', () => setTheme(themeToggle.checked));
+
+  
+    function kelvinToC(k) { return (k - 273.15).toFixed(1); }
+    function showLoading(show) { loadingEl.classList.toggle('hidden', !show); }
+    function showError(msg) { errorBox.innerHTML = msg ? `<div class="alert alert-error">${msg}</div>` : ''; }
+
+   
+    async function fetchWeather(city) {
+      showError('');
+      if (!city) { showError("Inserisci il nome di una città."); return; }
+      showLoading(true);
+
+      try {
+        const currentResp = await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${API_KEY}&lang=it`);
+        if (!currentResp.ok) throw new Error("Città non trovata");
+        const current = await currentResp.json();
+
+        const forecastResp = await fetch(`https://api.openweathermap.org/data/2.5/forecast?q=${encodeURIComponent(city)}&appid=${API_KEY}&lang=it`);
+        if (!forecastResp.ok) throw new Error("Errore recupero previsioni");
+        const forecast = await forecastResp.json();
+
+        renderCurrent(current);
+        renderForecastList(forecast);
+        updateElementorText(city);
+
+        // Mostra scheda meteo
+        weatherSection.classList.remove('hidden');
+
+      } catch (err) {
+        console.error(err);
+        showError(err.message || "Errore generico");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    
+    function renderCurrent(data) {
+      const desc = data.weather?.[0]?.description || '—';
+      const icon = data.weather?.[0]?.icon || '';
+      cityName.innerText = `${data.name}, ${data.sys?.country || ''}`;
+      weatherDesc.innerText = desc.charAt(0).toUpperCase() + desc.slice(1);
+      weatherIcon.src = icon ? `${ICON_BASE}${icon}@2x.png` : '';
+      weatherIcon.alt = desc;
+
+      tempMain.innerText = `${kelvinToC(data.main.temp)}°C`;
+      feelsLike.innerText = `Percepita: ${kelvinToC(data.main.feels_like)}°C`;
+      humidity.innerText = `${data.main.humidity}%`;
+      pressure.innerText = `${data.main.pressure} hPa`;
+      wind.innerText = `${data.wind.speed} m/s`;
+      coords.innerText = `${data.coord?.lat?.toFixed(2)}, ${data.coord?.lon?.toFixed(2)}`;
+    }
+
+    
+    function renderForecastList(forecast) {
+      previsioniContainer.innerHTML = '';
+      const labels = [], temps = [];
+      const slice = forecast.list.slice(0, 16);
+      slice.forEach(item => {
+        const dt = new Date(item.dt * 1000);
+        const time = dt.getDate() + "/" + (dt.getMonth()+1) + " " + dt.getHours() + ":" + String(dt.getMinutes()).padStart(2,'0');
+        const tC = kelvinToC(item.main.temp);
+        const icon = item.weather?.[0]?.icon;
+
+        const card = document.createElement('div');
+        card.className = "min-w-[150px] bg-base-200 p-3 rounded-lg text-center flex-shrink-0";
+        card.innerHTML = `
+          <div class="text-sm opacity-70">${time}</div>
+          <img src="${ICON_BASE}${icon}@2x.png" alt="${item.weather?.[0]?.description}" class="mx-auto w-12 h-12" />
+          <div class="font-semibold">${tC}°C</div>
+          <div class="text-xs opacity-70">${item.weather?.[0]?.description}</div>
+        `;
+        previsioniContainer.appendChild(card);
+
+        labels.push(time);
+        temps.push(parseFloat(tC));
+      });
+
+      createOrUpdateChart(labels, temps);
+    }
+
+    function createOrUpdateChart(labels, data) {
+      const ctx = document.getElementById('forecastChart').getContext('2d');
+      if (forecastChart) {
+        forecastChart.data.labels = labels;
+        forecastChart.data.datasets[0].data = data;
+        forecastChart.update();
+        return;
+      }
+      forecastChart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: labels, datasets:[{label:'Temperatura (°C)', data: data, fill:true, tension:0.3}] },
+        options: { responsive:true, interaction:{mode:'index',intersect:false}, plugins:{legend:{display:false}}, scales:{x:{display:false}, y:{beginAtZero:false}} }
+      });
+    }
+
+
+    function updateElementorText(city) {
+      try {
+        const el = document.getElementById('elementor-control-default-c4739');
+        if (!el) return;
+        el.innerText = city;
+      } catch(err){ console.error("Errore Elementor:",err); }
+    }
+
+
+    searchBtn.addEventListener('click', ()=>fetchWeather(cityInput.value.trim()));
+    currentBtn.addEventListener('click', ()=>{ cityInput.value="Roma"; fetchWeather("Roma"); });
+    cityInput.addEventListener('keydown',(e)=>{ if(e.key==='Enter') fetchWeather(cityInput.value.trim()); });
+  </script>
+</body>
+</html>
